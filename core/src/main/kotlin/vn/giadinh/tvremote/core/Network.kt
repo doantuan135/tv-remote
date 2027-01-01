@@ -32,15 +32,19 @@ object Network {
         return parts[0] == 10 || (parts[0] == 192 && parts[1] == 168) || (parts[0] == 172 && parts[1] in 16..31)
     }
 
-    suspend fun findOpen(hosts: List<String>, port: Int = TV_PORT, sockets: SocketFactory = SocketFactory.getDefault()): List<String> =
-        coroutineScope {
-            val gate = Semaphore(SCAN_PARALLELISM)
-            hosts.map { host -> async(Dispatchers.IO) { gate.withPermit { host.takeIf { accepts(it, port, sockets) } } } }
-                .awaitAll().filterNotNull()
-        }
+    suspend fun findOpen(
+        hosts: List<String>,
+        port: Int = TV_PORT,
+        sockets: SocketFactory = SocketFactory.getDefault(),
+        timeoutMs: Int = SCAN_TIMEOUT_MS,
+    ): List<String> = coroutineScope {
+        val gate = Semaphore(SCAN_PARALLELISM)
+        hosts.map { host -> async(Dispatchers.IO) { gate.withPermit { host.takeIf { accepts(it, port, sockets, timeoutMs) } } } }
+            .awaitAll().filterNotNull()
+    }
 
-    private fun accepts(host: String, port: Int, sockets: SocketFactory): Boolean = try {
-        sockets.createSocket().use { it.connect(InetSocketAddress(host, port), SCAN_TIMEOUT_MS); true }
+    private fun accepts(host: String, port: Int, sockets: SocketFactory, timeoutMs: Int): Boolean = try {
+        sockets.createSocket().use { it.connect(InetSocketAddress(host, port), timeoutMs); true }
     } catch (_: IOException) {
         false
     }

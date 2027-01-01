@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import vn.giadinh.tvremote.core.AndroidTv
 import vn.giadinh.tvremote.core.AppMatcher
 import vn.giadinh.tvremote.core.AppRelease
 import vn.giadinh.tvremote.core.Command
@@ -16,8 +17,11 @@ import vn.giadinh.tvremote.core.CommandParser
 import vn.giadinh.tvremote.core.Network
 import vn.giadinh.tvremote.core.Tv
 import vn.giadinh.tvremote.core.TvApp
+import vn.giadinh.tvremote.core.TvBrand
 import vn.giadinh.tvremote.core.TvInput
 import vn.giadinh.tvremote.core.Volume
+import vn.giadinh.tvremote.core.WrongCodeException
+import vn.giadinh.tvremote.core.opensStorePage
 import vn.giadinh.tvremote.core.YouTubeSearch
 import vn.giadinh.tvremote.core.YouTubeVideo
 
@@ -33,7 +37,11 @@ data class RemoteState(
     val sleepAt: Long = 0,
     val message: String? = null,
     val busy: Boolean = false,
-    val foundHosts: List<String> = emptyList(),
+    val foundTvs: List<FoundTv> = emptyList(),
+    val brand: TvBrand = TvBrand.Lg,
+    /** Dang cho nguoi dung go ma hien tren Android TV. */
+    val isAwaitingCode: Boolean = false,
+    val codeError: String? = null,
     val youtubeSheetOpen: Boolean = false,
     val youtubeQuery: String = "",
     val youtubeLoading: Boolean = false,
@@ -53,6 +61,7 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
     private val _state = MutableStateFlow(
         RemoteState(
             paired = app.store.saved != null,
+            brand = app.store.saved?.brand ?: TvBrand.Lg,
             sleepAt = app.store.sleepAt,
             currentVersion = app.updater.currentVersion,
             palette = app.store.palette,
@@ -95,21 +104,58 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
 
     fun findTv() = launchReporting {
         whileBusy("Đang tìm tivi trong Wi-Fi nhà…") {
-            val hosts = app.session.scan()
-            _state.update { it.copy(foundHosts = hosts, message = if (hosts.isEmpty()) "Không thấy tivi. Hãy bật tivi và kiểm tra cùng Wi-Fi." else null) }
+            val found = app.session.scan()
+            _state.update { it.copy(foundTvs = found, message = if (found.isEmpty()) "Không thấy tivi. Hãy bật tivi và kiểm tra cùng Wi-Fi." else null) }
         }
     }
 
-    fun pair(host: String) {
+    /** [brand] null la nguoi dung go IP bang tay, phai do xem la loai nao. */
+    fun pair(host: String, brand: TvBrand? = null) {
         val address = host.trim()
         if (!Network.isPrivateIpv4(address)) return say("Địa chỉ phải có dạng 192.168.x.x")
         launchReporting {
             whileBusy("Đang nối tới $address…") {
-                app.session.pair(address) { say("Nhìn lên tivi và chọn Đồng ý") }
-                _state.update { it.copy(paired = true, foundHosts = emptyList(), message = "Đã ghép đôi xong") }
+                when (brand ?: app.session.brandOf(address)) {
+                    TvBrand.Lg -> {
+                        app.session.pair(address) { say("Nhìn lên tivi và chọn Đồng ý") }
+                        onPaired(TvBrand.Lg)
+                    }
+                    TvBrand.Android -> {
+                        app.session.startCodePairing(address)
+                        _state.update { it.copy(isAwaitingCode = true, codeError = null, message = "Nhập mã đang hiện trên tivi") }
+                    }
+                }
             }
-            refresh()
         }
+    }
+
+    fun submitCode(code: String) = launchReporting {
+        whileBusy("Đang ghép đôi…") {
+            try {
+                app.session.finishCodePairing(code)
+                onPaired(TvBrand.Android)
+            } catch (e: WrongCodeException) {
+                _state.update { it.copy(codeError = e.message, message = null) }
+            } catch (e: IOException) {
+                _state.update { it.copy(isAwaitingCode = false) }
+                throw e
+            }
+        }
+    }
+
+    fun cancelPairing() {
+        _state.update { it.copy(isAwaitingCode = false, codeError = null, message = null) }
+        viewModelScope.launch { app.session.cancelPairing() }
+    }
+
+    private fun onPaired(brand: TvBrand) {
+        _state.update {
+            it.copy(
+                paired = true, brand = brand, isAwaitingCode = false, codeError = null,
+                foundTvs = emptyList(), message = "Đã ghép đôi xong",
+            )
+        }
+        refresh()
     }
 
     fun forgetTv() {
@@ -146,7 +192,12 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
             is Command.SleepTimer -> startTimer(command.minutes)
             is Command.SearchYouTube -> searchYouTube(command.query, command.autoPlay)
             is Command.TypeText -> sendText(command.text, command.submit)
-            Command.StartCast -> _state.update { it.copy(pendingCastAction = CastAction.Start) }
+            // Chan truoc khi dien thoai hoi quyen quay man hinh.
+            Command.StartCast -> if (_state.value.brand == TvBrand.Android) {
+                say("Tivi Android có sẵn Chromecast: hãy dùng Truyền màn hình của điện thoại")
+            } else {
+                _state.update { it.copy(pendingCastAction = CastAction.Start) }
+            }
             Command.StopCast -> _state.update { it.copy(pendingCastAction = CastAction.Stop) }
             else -> launchReporting { withTv { execute(it, command) } }
         }
@@ -193,7 +244,14 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
             withTv { tv ->
                 if (text.isNotEmpty()) tv.insertText(text)
                 if (submit) tv.sendEnterKey()
-                say(if (submit) "Đã gửi lên tivi" else "Đã nhập chữ lên tivi")
+                // Android TV khong bao co o nhap nao dang mo hay khong.
+                say(
+                    when {
+                        _state.value.brand == TvBrand.Android -> "Đã gửi. Nếu chữ không hiện, hãy mở ô tìm kiếm trên tivi trước"
+                        submit -> "Đã gửi lên tivi"
+                        else -> "Đã nhập chữ lên tivi"
+                    },
+                )
             }
         }
     }
@@ -265,7 +323,7 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
                 _state.update { it.copy(link = Link.Offline, message = "Đã tắt tivi") }
             }
             is Command.SetVolume -> tv.setVolume(command.level).also { showVolume(tv) }
-            is Command.ChangeVolume -> tv.setVolume(tv.volume().level + command.delta).also { showVolume(tv) }
+            is Command.ChangeVolume -> tv.changeVolume(command.delta).also { showVolume(tv) }
             is Command.Mute -> tv.setMute(command.on).also { showVolume(tv) }
             is Command.Press -> tv.press(command.button)
             is Command.SwitchInput -> openInput(tv, command.id)
@@ -277,6 +335,11 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
     private suspend fun showVolume(tv: Tv) = tv.volume().let { v -> _state.update { it.copy(volume = v) } }
 
     private suspend fun openInput(tv: Tv, id: String) {
+        // Android TV khong liet ke cong: de no tu bao loi khi xin mot cong cu the.
+        if (tv is AndroidTv) {
+            tv.switchInput(id)
+            return say("Đã mở danh sách nguồn vào trên tivi")
+        }
         val input = tv.inputs().find { it.id == id } ?: return say("Tivi không có cổng ${id.replace('_', ' ')}")
         tv.switchInput(input.id)
         say("Đã chuyển sang ${input.label}")
@@ -285,7 +348,10 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
     private suspend fun openApp(tv: Tv, query: String) {
         val target = AppMatcher.find(query, tv.apps()) ?: return say("Tivi không có ứng dụng “$query”")
         tv.launch(target.id)
-        say("Đã mở ${target.title}")
+        say(
+            if (tv is AndroidTv && opensStorePage(target.id)) "Đã mở trang ${target.title} trên tivi, bấm OK để vào"
+            else "Đã mở ${target.title}",
+        )
     }
 
     private fun turnOn() = launchReporting {

@@ -17,7 +17,7 @@ class RealTvTest {
         val saved = if (lines.size >= 2) Credentials(lines[0].trim(), lines[1].trim()) else null
         val (connection, credentials) = TvConnection.open(host, saved) { println("PROMPT SHOWN ON TV") }
         if (saved == null) file.writeText("${credentials.clientKey}\n${credentials.pin}\n")
-        val tv = Tv(connection)
+        val tv = LgTv(connection)
         println("volume=${tv.volume()} macs=${tv.macs().size}")
         println("inputs=${tv.inputs()}")
         println("apps=${tv.apps()}")

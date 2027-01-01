@@ -65,10 +65,14 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import java.util.Date
 import vn.giadinh.tvremote.core.Command
+import vn.giadinh.tvremote.core.TvBrand
 
 private val FAVOURITES = listOf(
     "youtube.leanback.v4" to "YouTube", "netflix" to "Netflix", "com.vtvgotv.app" to "VTVGo",
     "com.viettel.media.tv360" to "TV360", "vieplay.vn" to "VieON", "com.webos.app.livetv" to "Truyền hình",
+    // Ma tren Android TV.
+    "com.google.android.youtube.tv" to "YouTube", "com.netflix.ninja" to "Netflix", "vn.vtv.vtvgotv" to "VTVGo",
+    "com.viettel.tv360" to "TV360", "vieon.phim.tv" to "VieON", "net.fptplay.ottbox" to "FPT Play",
 )
 
 @Composable
@@ -94,7 +98,7 @@ fun RemoteScreen(
         containerColor = MaterialTheme.colorScheme.surface,
         topBar = { TopBar(state, castState, model, run, onToggleCast) },
         snackbarHost = { SnackbarHost(snackbar) },
-        bottomBar = { MicBar(onMic, onKeyboard = { keyboardOpen = true }, onYouTube = model::openYouTubeSheet) },
+        bottomBar = { MicBar(state.brand, onMic, onKeyboard = { keyboardOpen = true }, onYouTube = model::openYouTubeSheet) },
     ) { padding ->
         Column(
             Modifier.padding(padding).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp),
@@ -152,8 +156,11 @@ private fun TopBar(
             if (state.link == Link.Offline) {
                 TextButton(onClick = model::refresh, shape = M3Shapes.PrimaryButton) { Text("Thử lại") }
             }
-            CastKey(castState is CastState.Casting || castState is CastState.Starting, onToggleCast)
-            Spacer(Modifier.width(6.dp))
+            // Chieu man hinh can trinh duyet cua tivi LG.
+            if (state.brand == TvBrand.Lg) {
+                CastKey(castState is CastState.Casting || castState is CastState.Starting, onToggleCast)
+                Spacer(Modifier.width(6.dp))
+            }
             PowerKey(state, run)
             MoreMenu(state.currentVersion, { model.checkForUpdate(manual = true) }, model::forgetTv)
         },
@@ -505,7 +512,8 @@ private fun ChipKeys(items: List<Pair<String, Command>>, run: (Command) -> Unit)
 }
 
 @Composable
-private fun MicBar(onMic: () -> Unit, onKeyboard: () -> Unit, onYouTube: () -> Unit) {
+private fun MicBar(brand: TvBrand, onMic: () -> Unit, onKeyboard: () -> Unit, onYouTube: () -> Unit) {
+    val example = if (brand == TvBrand.Lg) "Chiếu màn hình" else "Âm lượng 10"
     val colors = MaterialTheme.colorScheme
     Surface(color = colors.surfaceContainer, contentColor = colors.onSurface, shadowElevation = 0.dp) {
         Column(Modifier.navigationBarsPadding().padding(horizontal = 16.dp, vertical = 14.dp), Arrangement.spacedBy(8.dp), Alignment.CenterHorizontally) {
@@ -537,7 +545,7 @@ private fun MicBar(onMic: () -> Unit, onKeyboard: () -> Unit, onYouTube: () -> U
                 ) { Icon(painterResource(R.drawable.ic_search), "Tìm YouTube") }
             }
             Text(
-                "“Tìm nhạc bolero trên YouTube” · “Chiếu màn hình” · “Tắt tivi sau 30 phút”",
+                "“Tìm nhạc bolero trên YouTube” · “$example” · “Tắt tivi sau 30 phút”",
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.onSurfaceVariant,
             )

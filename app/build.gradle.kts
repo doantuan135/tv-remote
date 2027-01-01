@@ -17,8 +17,8 @@ android {
         minSdk = 26
         // Giu 36: len 37 thi phai xin quyen ACCESS_LOCAL_NETWORK luc chay.
         targetSdk = 36
-        versionCode = 5
-        versionName = "1.4"
+        versionCode = 6
+        versionName = "1.5"
     }
     signingConfigs {
         if (signing.isNotEmpty()) create("release") {

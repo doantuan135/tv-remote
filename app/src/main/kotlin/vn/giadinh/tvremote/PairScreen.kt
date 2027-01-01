@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -23,14 +24,17 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import vn.giadinh.tvremote.core.TvBrand
 
 @Composable
 fun PairScreen(state: RemoteState, model: RemoteViewModel) {
@@ -43,7 +47,10 @@ fun PairScreen(state: RemoteState, model: RemoteViewModel) {
         ) {
             PaletteChips(selected = state.palette, onSelect = model::selectPalette)
             Text("Ghép đôi\nvới tivi", style = MaterialTheme.typography.displaySmall, color = colors.onSurface)
-            Text("Bật tivi LG, để điện thoại cùng Wi-Fi. Chỉ cần làm một lần.", color = colors.onSurfaceVariant)
+            Text(
+                "Bật tivi (LG, Google TV hoặc Android TV), để điện thoại cùng Wi-Fi. Chỉ cần làm một lần.",
+                color = colors.onSurfaceVariant,
+            )
             Card(
                 Modifier.fillMaxWidth(),
                 shape = M3Shapes.Card,
@@ -61,15 +68,16 @@ fun PairScreen(state: RemoteState, model: RemoteViewModel) {
                     ) { Text("Tìm tivi") }
                     if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                     state.message?.let { Text(it, style = MaterialTheme.typography.titleMedium, color = colors.onSurface) }
-                    state.foundHosts.forEach { host ->
+                    state.foundTvs.forEach { found ->
+                        val kind = if (found.brand == TvBrand.Lg) "tivi LG" else "Google/Android TV"
                         FilledTonalButton(
-                            onClick = { model.pair(host) },
+                            onClick = { model.pair(found.host, found.brand) },
                             modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
                             enabled = !state.busy,
                             shape = M3Shapes.PrimaryButton,
                             elevation = ButtonDefaults.filledTonalButtonElevation(0.dp, 0.dp, 0.dp, 0.dp, 0.dp),
                             colors = ButtonDefaults.filledTonalButtonColors(colors.primaryContainer, colors.onPrimaryContainer),
-                        ) { Text("Ghép với tivi $host") }
+                        ) { Text("Ghép với $kind ${found.host}") }
                     }
                 }
             }
@@ -102,4 +110,49 @@ fun PairScreen(state: RemoteState, model: RemoteViewModel) {
             Spacer(Modifier.height(8.dp))
         }
     }
+    if (state.isAwaitingCode) CodeDialog(state, model)
+}
+
+private const val CODE_LENGTH = 6
+
+/** Ma cua Android TV gom so va chu A-F. */
+@Composable
+private fun CodeDialog(state: RemoteState, model: RemoteViewModel) {
+    val colors = MaterialTheme.colorScheme
+    var code by rememberSaveable { mutableStateOf("") }
+    val isReady = code.length == CODE_LENGTH && !state.busy
+    AlertDialog(
+        onDismissRequest = {},
+        shape = M3Shapes.Card,
+        containerColor = colors.surfaceContainerHigh,
+        title = { Text("Nhập mã trên tivi", color = colors.onSurface) },
+        text = {
+            OutlinedTextField(
+                value = code,
+                onValueChange = { typed ->
+                    code = typed.uppercase().filter { it in '0'..'9' || it in 'A'..'F' }.take(CODE_LENGTH)
+                },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                shape = M3Shapes.Fab,
+                label = { Text("Mã 6 ký tự") },
+                isError = state.codeError != null,
+                supportingText = state.codeError?.let { error -> { Text(error) } },
+                keyboardOptions = KeyboardOptions(
+                    capitalization = KeyboardCapitalization.Characters,
+                    keyboardType = KeyboardType.Ascii,
+                    autoCorrectEnabled = false,
+                ),
+            )
+        },
+        confirmButton = {
+            Button(
+                onClick = { model.submitCode(code) },
+                enabled = isReady,
+                shape = M3Shapes.PrimaryButton,
+                elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp, 0.dp, 0.dp),
+            ) { Text("Ghép đôi") }
+        },
+        dismissButton = { TextButton(onClick = model::cancelPairing, enabled = !state.busy, shape = M3Shapes.PrimaryButton) { Text("Hủy") } },
+    )
 }

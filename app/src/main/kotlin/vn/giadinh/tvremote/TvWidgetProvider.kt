@@ -79,9 +79,8 @@ class WidgetActionReceiver : BroadcastReceiver() {
     }
 
     private suspend fun adjustVolume(app: RemoteApp, delta: Int): String = app.session.use { tv ->
-        val next = (tv.volume().level + delta).coerceIn(0, 100)
-        tv.setVolume(next)
-        "Âm lượng: $next"
+        tv.changeVolume(delta)
+        tv.volume()?.let { "Âm lượng: ${it.level}" } ?: "Đã chỉnh âm lượng"
     }
 
     companion object {
