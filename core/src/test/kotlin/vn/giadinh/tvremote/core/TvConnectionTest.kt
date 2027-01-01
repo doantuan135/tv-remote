@@ -135,9 +135,9 @@ class TvConnectionTest {
         assertFalse("192.168.0.115" in Network.neighbours("192.168.0.115"))
         assertTrue(Network.neighbours("8.8.8.8").isEmpty())
         listOf("8.8.8.8", "192.168.0", "abc", "192.168.0.999", "172.32.0.1", "").forEach { assertFalse(Network.isPrivateIpv4(it), it) }
-        val packet = Network.magicPacket("AC:F1:08:E6:47:10")
+        val packet = Network.magicPacket("DE:AD:BE:EF:12:34")
         assertEquals(102, packet.size)
-        assertEquals(0xAC.toByte(), packet[6])
-        assertEquals(0x10.toByte(), packet[101])
+        assertEquals(0xDE.toByte(), packet[6])
+        assertEquals(0x34.toByte(), packet[101])
     }
 }
