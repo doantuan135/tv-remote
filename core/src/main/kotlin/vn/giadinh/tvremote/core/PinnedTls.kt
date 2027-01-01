@@ -5,6 +5,7 @@ import java.security.cert.CertificateException
 import java.security.cert.X509Certificate
 import java.util.concurrent.TimeUnit
 import javax.net.SocketFactory
+import javax.net.ssl.KeyManager
 import javax.net.ssl.SSLContext
 import javax.net.ssl.X509TrustManager
 import okhttp3.OkHttpClient
@@ -34,8 +35,12 @@ internal class PinnedTls(private val expectedPin: String?) : X509TrustManager {
 
     override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
 
+    /** [keys] la chung chi cua dien thoai, chi Android TV moi doi. */
+    fun context(keys: Array<KeyManager>? = null): SSLContext =
+        SSLContext.getInstance("TLS").apply { init(keys, arrayOf(this@PinnedTls), null) }
+
     fun client(sockets: SocketFactory?): OkHttpClient {
-        val tls = SSLContext.getInstance("TLS").apply { init(null, arrayOf(this@PinnedTls), null) }
+        val tls = context()
         return OkHttpClient.Builder()
             .sslSocketFactory(tls.socketFactory, this)
             // Chung chi ghi ten LG_TV_xxx chu khong ghi IP; danh tinh da do dau van tay dam bao.

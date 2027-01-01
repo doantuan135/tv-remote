@@ -93,7 +93,7 @@ class TvConnectionTest {
 
     @Test fun `reads volume and presses buttons`() = runBlocking {
         val fake = tv()
-        val tv = Tv(fake.open(null).first)
+        val tv = LgTv(fake.open(null).first)
         assertEquals(Volume(10, false), tv.volume())
         tv.press("UP")
         repeat(50) { if (fake.received.any { "name:UP" in it }) return@repeat else Thread.sleep(20) }
@@ -102,7 +102,7 @@ class TvConnectionTest {
     }
 
     @Test fun `refused command becomes an error`() = runBlocking {
-        val tv = Tv(tv().open(null).first)
+        val tv = LgTv(tv().open(null).first)
         assertFailsWith<TvRefusedException> { tv.switchInput("HDMI_9") }
         tv.close()
     }
@@ -110,14 +110,14 @@ class TvConnectionTest {
     @Test fun `power off is skipped when already in standby`() = runBlocking {
         listOf("Active" to true, "Active Standby" to false, "Suspend" to false).forEach { (state, expected) ->
             val fake = tv(state)
-            Tv(fake.open(null).first).apply { powerOff(); close() }
+            LgTv(fake.open(null).first).apply { powerOff(); close() }
             assertEquals(expected, fake.received.any { "system/turnOff" in it }, state)
         }
     }
 
     @Test fun `sends keyboard text and launches youtube video`() = runBlocking {
         val fake = tv()
-        val tv = Tv(fake.open(null).first)
+        val tv = LgTv(fake.open(null).first)
         tv.insertText("nhạc bolero")
         tv.deleteCharacters(2)
         tv.sendEnterKey()
