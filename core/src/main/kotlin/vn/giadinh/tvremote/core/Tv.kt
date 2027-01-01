@@ -32,15 +32,14 @@ class Tv(private val connection: TvConnection) {
 
     suspend fun launch(appId: String) { connection.request("system.launcher/launch", buildJsonObject { put("id", appId) }) }
 
-    /** Mo thang mot video tren app YouTube cua tivi. */
+    /** Mo thang mot video tren app YouTube cua tivi bang contentId 11 ky tu. */
     suspend fun launchYouTubeVideo(videoId: String) {
         require(YOUTUBE_ID.matches(videoId)) { "Mã video YouTube không hợp lệ" }
         connection.request(
             "system.launcher/launch",
             buildJsonObject {
                 put("id", YOUTUBE_APP_ID)
-                put("contentId", "v=$videoId")
-                put("params", buildJsonObject { put("contentTarget", "https://www.youtube.com/watch?v=$videoId") })
+                put("contentId", videoId)
             },
         )
     }

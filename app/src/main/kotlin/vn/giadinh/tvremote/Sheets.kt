@@ -3,9 +3,11 @@ package vn.giadinh.tvremote
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -40,6 +42,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import vn.giadinh.tvremote.core.Command
 import vn.giadinh.tvremote.core.YouTubeVideo
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -127,6 +130,37 @@ fun YouTubeSheet(state: RemoteState, onDismiss: () -> Unit, model: RemoteViewMod
                 ) { Icon(painterResource(R.drawable.ic_search), "Tìm kiếm") }
             }
             if (state.youtubeLoading) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (state.playingVideoId != null) {
+                Surface(
+                    shape = MaterialTheme.shapes.large,
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            "Chọn tài khoản trên tivi:",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.weight(1f),
+                        )
+                        FilledTonalIconButton({ model.run(Command.Press("LEFT")) }, Modifier.size(40.dp)) {
+                            Icon(painterResource(R.drawable.ic_left), "Sang trái")
+                        }
+                        Button(
+                            onClick = { model.run(Command.Press("ENTER")) },
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
+                            modifier = Modifier.height(40.dp),
+                        ) { Text("OK") }
+                        FilledTonalIconButton({ model.run(Command.Press("RIGHT")) }, Modifier.size(40.dp)) {
+                            Icon(painterResource(R.drawable.ic_right), "Sang phải")
+                        }
+                    }
+                }
+            }
             if (state.youtubeResults.isEmpty() && !state.youtubeLoading) {
                 Text(
                     "Gõ từ khóa rồi bấm tìm, hoặc nói “tìm nhạc bolero trên YouTube”.",

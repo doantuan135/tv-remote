@@ -125,7 +125,7 @@ class TvConnectionTest {
         assertTrue(fake.received.any { "com.webos.service.ime/insertText" in it && "nhạc bolero" in it })
         assertTrue(fake.received.any { "com.webos.service.ime/deleteCharacters" in it && "\"count\":2" in it })
         assertTrue(fake.received.any { "com.webos.service.ime/sendEnterKey" in it })
-        assertTrue(fake.received.any { "youtube.leanback.v4" in it && "v=dQw4w9WgXcQ" in it })
+        assertTrue(fake.received.any { "youtube.leanback.v4" in it && "\"contentId\":\"dQw4w9WgXcQ\"" in it })
         assertFailsWith<IllegalArgumentException> { tv.launchYouTubeVideo("not-valid") }
         tv.close()
     }
