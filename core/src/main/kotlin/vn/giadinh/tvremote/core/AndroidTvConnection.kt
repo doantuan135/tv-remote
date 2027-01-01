@@ -169,11 +169,13 @@ class AndroidTvConnection private constructor(private val socket: SSLSocket) {
             saved: Credentials,
             sockets: SocketFactory? = null,
             port: Int = ANDROID_REMOTE_PORT,
+            deadlineMs: Long = CONNECT_DEADLINE_MS,
         ): AndroidTvConnection = withContext(Dispatchers.IO) {
             val identity = HeldCertificate.decode(saved.clientKey)
             val tls = PinnedTls(saved.pin)
+            val plain = newSocket(sockets)
             val socket = try {
-                openAndroidSocket(host, port, identity, tls, sockets)
+                closingAfter(deadlineMs, plain) { openAndroidSocket(plain, host, port, identity, tls) }
             } catch (e: IOException) {
                 throw asRefusal(e, isKnownTv = tls.seenPin != null)
             }

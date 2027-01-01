@@ -2,10 +2,13 @@ package vn.giadinh.tvremote.core
 
 import java.io.ByteArrayInputStream
 import java.io.IOException
+import java.net.ServerSocket
+import java.net.SocketTimeoutException
 import java.security.KeyPairGenerator
 import java.security.MessageDigest
 import java.security.cert.X509Certificate
 import java.security.interfaces.RSAPublicKey
+import java.time.Duration
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
@@ -19,13 +22,23 @@ import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertIs
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.tls.HandshakeCertificates
 import okhttp3.tls.HeldCertificate
+import org.junit.jupiter.api.assertTimeoutPreemptively
+
+private const val DEADLINE_MS = 700L
+// Cho bai can bat tay that: du rong de may dang ban van kip.
+private const val ROOMY_DEADLINE_MS = 3_000L
+private const val PAST_DEADLINE_MS = 3_500L
+private const val GIVE_UP_MS = 500L
+private const val DRIP_MS = 100L
 
 private fun pinOf(cert: X509Certificate) =
     MessageDigest.getInstance("SHA-256").digest(cert.encoded).joinToString("") { "%02x".format(it) }
@@ -405,6 +418,138 @@ class AndroidTvTest {
         val tv = FakeAndroidTv(certificate = long).serve { }.also { closers += it }
         val error = assertFailsWith<IOException> { runBlocking { AndroidTvPairing.start("127.0.0.1", port = tv.port) } }
         assertEquals("Tivi dùng loại khóa không hỗ trợ", error.message)
+    }
+
+    /** Nho giot tung byte: moi lan doc deu kip soTimeout nhung goi tin khong bao gio xong. */
+    private fun SSLSocket.drip() {
+        outputStream.write(byteArrayOf(-32, -44, 3)) // goi tin khai dai 60000 byte
+        while (true) {
+            outputStream.write(0)
+            outputStream.flush()
+            Thread.sleep(DRIP_MS)
+        }
+    }
+
+    /** May gia treo ngay luc bat tay: mot ban ghi TLS khai dai 16 KB roi nho tung byte. */
+    private fun handshakeDripPort(): Int {
+        val server = ServerSocket(0).also { closers += it }
+        thread(isDaemon = true) {
+            runCatching {
+                while (true) {
+                    val socket = server.accept()
+                    thread(isDaemon = true) {
+                        runCatching {
+                            socket.outputStream.write(byteArrayOf(0x16, 0x03, 0x03, 0x40, 0x00))
+                            while (true) {
+                                socket.outputStream.write(0)
+                                Thread.sleep(DRIP_MS)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return server.localPort
+    }
+
+    private fun promptFailure(block: suspend () -> Unit): IOException =
+        assertTimeoutPreemptively(Duration.ofSeconds(10)) { assertFailsWith<IOException> { runBlocking { block() } } }
+
+    private fun SSLSocket.answerPairingRequests() {
+        pairingStep(10)
+        pairingReply(11)
+        pairingStep(20)
+        pairingReply(20)
+        pairingStep(30)
+        pairingReply(31)
+    }
+
+    private suspend fun rightCode(tv: FakeAndroidTv): String {
+        eventually { tv.phoneCertificate != null }
+        return codeFor(
+            tv.phoneCertificate!!.publicKey as RSAPublicKey,
+            tv.certificate.certificate.publicKey as RSAPublicKey,
+            "ABCD",
+        ).first
+    }
+
+    @Test fun `pairing gives up on a handshake that drips`() {
+        val port = handshakeDripPort()
+        assertIs<SocketTimeoutException>(promptFailure { AndroidTvPairing.start("127.0.0.1", port = port, deadlineMs = DEADLINE_MS) })
+    }
+
+    @Test fun `connecting gives up on a handshake that drips`() {
+        val saved = Credentials(phone.encode(), "0".repeat(64))
+        val port = handshakeDripPort()
+        assertIs<SocketTimeoutException>(
+            promptFailure { AndroidTvConnection.open("127.0.0.1", saved, port = port, deadlineMs = DEADLINE_MS) },
+        )
+    }
+
+    @Test fun `pairing gives up on replies that drip`() {
+        val tv = fake { socket ->
+            socket.pairingStep(10)
+            socket.drip()
+        }
+        assertIs<SocketTimeoutException>(
+            promptFailure { AndroidTvPairing.start("127.0.0.1", port = tv.port, deadlineMs = ROOMY_DEADLINE_MS) },
+        )
+    }
+
+    @Test fun `pairing gives up when the answer to the code drips`() {
+        val tv = fake { socket ->
+            socket.answerPairingRequests()
+            socket.pairingStep(40)
+            socket.drip()
+        }
+        val (pairing, code) = runBlocking {
+            AndroidTvPairing.start("127.0.0.1", port = tv.port, deadlineMs = ROOMY_DEADLINE_MS) to rightCode(tv)
+        }
+        val error = promptFailure { pairing.finish(code) }
+        assertNotNull(generateSequence<Throwable>(error) { it.cause }.firstOrNull { it is SocketTimeoutException })
+    }
+
+    /** Nut nhanh va widget bo cuoc sau 12 giay, truoc han: luc do lenh dang doc cung phai dung. */
+    private fun assertStopsWhenTheCallerGivesUp(block: suspend () -> Unit) {
+        assertTimeoutPreemptively(Duration.ofSeconds(5)) {
+            runBlocking { assertNull(withTimeoutOrNull(GIVE_UP_MS) { block() }) }
+        }
+    }
+
+    @Test fun `giving up stops a stalled pairing`() {
+        val port = handshakeDripPort()
+        assertStopsWhenTheCallerGivesUp { AndroidTvPairing.start("127.0.0.1", port = port, deadlineMs = 60_000) }
+    }
+
+    @Test fun `giving up stops a stalled connection`() {
+        val saved = Credentials(phone.encode(), "0".repeat(64))
+        val port = handshakeDripPort()
+        assertStopsWhenTheCallerGivesUp { AndroidTvConnection.open("127.0.0.1", saved, port = port, deadlineMs = 60_000) }
+    }
+
+    /** Han chi tinh luc dang trao doi, khong tinh luc nguoi dung dang go ma. */
+    @Test fun `a slow typist still finishes pairing`() = runBlocking {
+        val tv = fake { socket ->
+            socket.answerPairingRequests()
+            socket.pairingStep(40)
+            socket.pairingReply(41)
+        }
+        val pairing = AndroidTvPairing.start("127.0.0.1", port = tv.port, deadlineMs = ROOMY_DEADLINE_MS)
+        val code = rightCode(tv)
+        delay(PAST_DEADLINE_MS)
+        assertEquals(pinOf(tv.certificate.certificate), pairing.finish(code).pin)
+    }
+
+    @Test fun `an open session outlives the handshake deadline`() = runBlocking {
+        val script = RemoteScript()
+        val tv = fake { script.run(it) }
+        val connection = AndroidTvConnection.open(
+            "127.0.0.1", Credentials(phone.encode(), pinOf(tv.certificate.certificate)), port = tv.port, deadlineMs = ROOMY_DEADLINE_MS,
+        )
+        closers += AutoCloseable { connection.close() }
+        delay(PAST_DEADLINE_MS)
+        connection.sendKey(24)
+        eventually { 24 in script.keys }
     }
 
     @Test fun `pairing sends the secret only after a correct code`() = runBlocking {

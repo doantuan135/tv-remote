@@ -4,6 +4,7 @@ import java.io.Closeable
 import java.io.IOException
 import java.io.InputStream
 import java.math.BigInteger
+import java.net.Socket
 import java.security.MessageDigest
 import java.security.cert.X509Certificate
 import java.security.interfaces.RSAPublicKey
@@ -63,8 +64,10 @@ internal fun pairingSecret(phone: RSAPublicKey, tv: RSAPublicKey, code: String):
 /** Mot phien ghep doi dang cho nguoi dung go ma hien tren tivi. */
 class AndroidTvPairing private constructor(
     private val socket: SSLSocket,
+    private val plain: Socket,
     private val identity: HeldCertificate,
     private val tls: PinnedTls,
+    private val deadlineMs: Long,
 ) : Closeable {
     private val input: InputStream = socket.inputStream
 
@@ -128,8 +131,10 @@ class AndroidTvPairing private constructor(
     suspend fun finish(code: String): Credentials = withContext(Dispatchers.IO) {
         val secret = pairingSecret(identity.certificate.publicKey as RSAPublicKey, tvKey(), code)
         try {
-            send(SECRET) { bytes(1, secret) }
-            expect(SECRET_ACK)
+            closingAfter(deadlineMs, plain) {
+                send(SECRET) { bytes(1, secret) }
+                expect(SECRET_ACK)
+            }
             Credentials(identity.encode(), tls.seenPin ?: throw IOException("Không đọc được chứng chỉ"))
         } catch (e: IOException) {
             throw IOException("Ghép đôi không thành. Hãy bấm ghép lại để lấy mã mới.", e)
@@ -146,18 +151,23 @@ class AndroidTvPairing private constructor(
             sockets: SocketFactory? = null,
             port: Int = ANDROID_PAIRING_PORT,
             clientName: String = "Remote Tivi",
+            deadlineMs: Long = EXCHANGE_DEADLINE_MS,
         ): AndroidTvPairing = withContext(Dispatchers.IO) {
             val identity = newIdentity()
             val tls = PinnedTls(null)
-            val pairing = AndroidTvPairing(openAndroidSocket(host, port, identity, tls, sockets), identity, tls)
-            try {
-                pairing.tvKey()
-                pairing.negotiate(clientName)
-            } catch (e: IOException) {
-                pairing.close()
-                throw e
+            val plain = newSocket(sockets)
+            closingAfter(deadlineMs, plain) {
+                val socket = openAndroidSocket(plain, host, port, identity, tls)
+                val pairing = AndroidTvPairing(socket, plain, identity, tls, deadlineMs)
+                try {
+                    pairing.tvKey()
+                    pairing.negotiate(clientName)
+                } catch (e: IOException) {
+                    pairing.close()
+                    throw e
+                }
+                pairing
             }
-            pairing
         }
     }
 }

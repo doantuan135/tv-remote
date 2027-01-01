@@ -19,9 +19,9 @@ import vn.giadinh.tvremote.core.TV_PORT
 import vn.giadinh.tvremote.core.Tv
 import vn.giadinh.tvremote.core.TvBrand
 import vn.giadinh.tvremote.core.TvConnection
-import vn.giadinh.tvremote.core.TvRefusedException
 import vn.giadinh.tvremote.core.WrongCodeException
 import vn.giadinh.tvremote.core.WrongTvException
+import vn.giadinh.tvremote.core.openOrFind
 
 private const val WAKE_ATTEMPTS = 5
 private const val MANUAL_TIMEOUT_MS = 4_000
@@ -111,13 +111,12 @@ class TvSession(private val context: Context, private val store: TvStore) {
         tv = null
         val saved = store.saved ?: throw IOException("Chưa ghép đôi tivi")
         val network = network()
-        val fresh = try {
-            open(saved.host, saved, network)
-        } catch (e: TvRefusedException) {
-            throw e
-        } catch (e: IOException) {
-            rediscover(saved, network) ?: throw IOException(notFoundReason(e), e)
-        }
+        val fresh = openOrFind(
+            searchWhenRefused = saved.brand == TvBrand.Android,
+            open = { open(saved.host, saved, network) },
+            find = { rediscover(saved, network) },
+            notFound = { IOException(notFoundReason(it), it) },
+        )
         tv = fresh
         return fresh
     }

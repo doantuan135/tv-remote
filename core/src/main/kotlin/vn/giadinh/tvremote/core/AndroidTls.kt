@@ -9,15 +9,25 @@ import java.security.PrivateKey
 import java.security.cert.X509Certificate
 import java.util.UUID
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import javax.net.SocketFactory
 import javax.net.ssl.SSLEngine
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.X509ExtendedKeyManager
 import kotlin.concurrent.thread
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import okhttp3.tls.HeldCertificate
 
 private const val CONNECT_TIMEOUT_MS = 4_000
 private const val HANDSHAKE_TIMEOUT_MS = 6_000
+internal const val EXCHANGE_DEADLINE_MS = 15_000L
+// Ngan hon 12 giay cua nut nhanh va widget, de con kip tim lai tivi o dia chi khac.
+internal const val CONNECT_DEADLINE_MS = 7_000L
 private const val ALIAS = "phone"
 private const val DAY_MS = 24 * 60 * 60 * 1000L
 
@@ -46,9 +56,47 @@ private class IdentityKeys(private val identity: HeldCertificate) : X509Extended
     override fun getServerAliases(keyType: String?, issuers: Array<out Principal>?): Array<String>? = null
 }
 
-/** Mo ket noi TLS toi tivi, co trinh chung chi cua dien thoai. Goi tren luong nen. */
-internal fun openAndroidSocket(host: String, port: Int, identity: HeldCertificate, tls: PinnedTls, sockets: SocketFactory?): SSLSocket {
-    val plain = (sockets ?: SocketFactory.getDefault()).createSocket()
+internal fun newSocket(sockets: SocketFactory?): Socket = (sockets ?: SocketFactory.getDefault()).createSocket()
+
+/**
+ * soTimeout chi tinh tung lan doc, nen may la nho giot tung byte co the giu ket noi mai.
+ * Het han hoac ben goi bo cuoc thi dong socket goc, lenh doc dang chan moi chiu bung ra.
+ * (Dong socket TLS giua luc bat tay co the tu treo.)
+ */
+internal suspend fun <T> closingAfter(deadlineMs: Long, plain: Socket, exchange: () -> T): T {
+    val isExpired = AtomicBoolean()
+    val isDone = AtomicBoolean()
+    var isKept = false
+    try {
+        return coroutineScope {
+            // Chay ngay toi delay, nen lenh huy den luc nao cung di qua finally.
+            val watchdog = launch(Dispatchers.IO, CoroutineStart.UNDISPATCHED) {
+                try {
+                    delay(deadlineMs)
+                    isExpired.set(true)
+                } finally {
+                    if (!isDone.get()) runCatching { plain.close() }
+                }
+            }
+            try {
+                exchange()
+            } catch (e: IOException) {
+                ensureActive() // loi do ta dong socket khi bi huy thi bao la huy, khong phai loi tivi
+                if (!isExpired.get()) throw e
+                throw SocketTimeoutException("Tivi trả lời quá chậm. Hãy thử lại.").apply { initCause(e) }
+            } finally {
+                isDone.set(true)
+                watchdog.cancel()
+            }
+        }.also { isKept = true }
+    } finally {
+        // Bi huy hay loi thi ket qua bi bo di, khong ai dong ho nua.
+        if (!isKept) runCatching { plain.close() }
+    }
+}
+
+/** Mo ket noi TLS toi tivi tren [plain], co trinh chung chi cua dien thoai. Goi tren luong nen. */
+internal fun openAndroidSocket(plain: Socket, host: String, port: Int, identity: HeldCertificate, tls: PinnedTls): SSLSocket {
     try {
         plain.connect(InetSocketAddress(host, port), CONNECT_TIMEOUT_MS)
         plain.soTimeout = HANDSHAKE_TIMEOUT_MS
