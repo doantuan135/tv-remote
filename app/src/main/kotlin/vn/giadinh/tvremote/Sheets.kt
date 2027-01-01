@@ -18,6 +18,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
@@ -29,6 +30,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -42,6 +44,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import vn.giadinh.tvremote.core.AppRelease
 import vn.giadinh.tvremote.core.Command
 import vn.giadinh.tvremote.core.YouTubeVideo
 
@@ -221,4 +224,38 @@ private fun VideoRow(video: YouTubeVideo, isPlaying: Boolean, onClick: () -> Uni
             }
         }
     }
+}
+
+@Composable
+fun UpdateDialog(
+    currentVersion: String,
+    release: AppRelease,
+    progress: Float?,
+    onInstall: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val sizeText = if (release.apkSize > 0) String.format(java.util.Locale.US, "%.1f MB", release.apkSize / 1_048_576.0) else null
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Cập nhật v${release.version}") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                val sub = listOfNotNull("Đang dùng v$currentVersion", sizeText).joinToString(" · ")
+                Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (release.notes.isNotBlank()) Text(release.notes, style = MaterialTheme.typography.bodyMedium)
+                if (progress != null) {
+                    LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
+                    Text("Đang tải… ${(progress * 100).toInt()}%", style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        },
+        confirmButton = {
+            Button(onClick = onInstall, enabled = progress == null) {
+                Text(if (progress == null) "Tải & Cài đặt" else "Đang tải…")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(if (progress == null) "Để sau" else "Hủy") }
+        },
+    )
 }

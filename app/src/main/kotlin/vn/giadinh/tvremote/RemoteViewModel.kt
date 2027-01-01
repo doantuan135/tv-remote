@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import vn.giadinh.tvremote.core.AppMatcher
+import vn.giadinh.tvremote.core.AppRelease
 import vn.giadinh.tvremote.core.Command
 import vn.giadinh.tvremote.core.CommandParser
 import vn.giadinh.tvremote.core.Network
@@ -21,6 +22,7 @@ import vn.giadinh.tvremote.core.YouTubeSearch
 import vn.giadinh.tvremote.core.YouTubeVideo
 
 enum class Link { Connecting, Online, Offline }
+enum class CastAction { Start, Stop }
 
 data class RemoteState(
     val paired: Boolean,
@@ -37,19 +39,37 @@ data class RemoteState(
     val youtubeLoading: Boolean = false,
     val youtubeResults: List<YouTubeVideo> = emptyList(),
     val playingVideoId: String? = null,
+    val currentVersion: String = "",
+    val availableUpdate: AppRelease? = null,
+    val updateDialogOpen: Boolean = false,
+    val checkingUpdate: Boolean = false,
+    val downloadProgress: Float? = null,
+    val pendingCastAction: CastAction? = null,
 )
 
 class RemoteViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application as RemoteApp
-    private val _state = MutableStateFlow(RemoteState(paired = app.store.saved != null, sleepAt = app.store.sleepAt))
+    private val _state = MutableStateFlow(
+        RemoteState(
+            paired = app.store.saved != null,
+            sleepAt = app.store.sleepAt,
+            currentVersion = app.updater.currentVersion,
+        ),
+    )
     val state = _state.asStateFlow()
     private var refreshJob: Job? = null
     private var youtubeJob: Job? = null
+    private var updateJob: Job? = null
+    private var checkedUpdateOnce = false
 
     fun onStart() {
         _state.update { it.copy(sleepAt = app.store.sleepAt, message = app.store.sleepError ?: it.message) }
         app.store.sleepError = null
         if (_state.value.paired) refresh()
+        if (!checkedUpdateOnce) {
+            checkedUpdateOnce = true
+            checkForUpdate(manual = false)
+        }
     }
 
     /** Roi app thi nha ket noi, tru khi con dang ghep doi (nguoi dung co the nhin sang tivi). */
@@ -96,7 +116,7 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
         cancelTimer()
         viewModelScope.launch {
             app.session.forget()
-            _state.value = RemoteState(paired = false)
+            _state.value = RemoteState(paired = false, currentVersion = app.updater.currentVersion, availableUpdate = _state.value.availableUpdate)
         }
     }
 
@@ -114,9 +134,13 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
             is Command.SleepTimer -> startTimer(command.minutes)
             is Command.SearchYouTube -> searchYouTube(command.query, command.autoPlay)
             is Command.TypeText -> sendText(command.text, command.submit)
+            Command.StartCast -> _state.update { it.copy(pendingCastAction = CastAction.Start) }
+            Command.StopCast -> _state.update { it.copy(pendingCastAction = CastAction.Stop) }
             else -> launchReporting { withTv { execute(it, command) } }
         }
     }
+
+    fun consumeCastAction() = _state.update { it.copy(pendingCastAction = null) }
 
     fun openYouTubeSheet() = _state.update { it.copy(youtubeSheetOpen = true) }
 
@@ -164,6 +188,63 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
 
     fun deleteTvChars(count: Int = 1) = launchReporting { withTv { it.deleteCharacters(count) } }
     fun sendTvEnter() = launchReporting { withTv { it.sendEnterKey() } }
+
+    fun checkForUpdate(manual: Boolean) {
+        if (_state.value.downloadProgress != null) return
+        updateJob?.cancel()
+        if (manual) _state.update { it.copy(checkingUpdate = true) }
+        updateJob = viewModelScope.launch {
+            try {
+                val release = app.updater.check()
+                _state.update {
+                    it.copy(
+                        checkingUpdate = false,
+                        availableUpdate = release,
+                        updateDialogOpen = if (manual && release != null) true else it.updateDialogOpen,
+                        message = if (manual && release == null) "Đang dùng bản mới nhất (v${app.updater.currentVersion})" else it.message,
+                    )
+                }
+            } catch (e: IOException) {
+                _state.update {
+                    it.copy(
+                        checkingUpdate = false,
+                        message = if (manual) (e.message ?: "Không kiểm tra được cập nhật") else it.message,
+                    )
+                }
+            }
+        }
+    }
+
+    fun openUpdateDialog() = _state.update { it.copy(updateDialogOpen = it.availableUpdate != null) }
+
+    fun dismissUpdateDialog() {
+        if (_state.value.downloadProgress != null) updateJob?.cancel()
+        _state.update { it.copy(updateDialogOpen = false, downloadProgress = null) }
+    }
+
+    fun installUpdate() {
+        val release = _state.value.availableUpdate ?: return
+        if (_state.value.downloadProgress != null) return
+        updateJob?.cancel()
+        _state.update { it.copy(downloadProgress = 0f) }
+        updateJob = viewModelScope.launch {
+            try {
+                val apk = app.updater.download(release) { p -> _state.update { it.copy(downloadProgress = p) } }
+                val result = app.updater.install(apk)
+                _state.update {
+                    it.copy(
+                        downloadProgress = null,
+                        updateDialogOpen = result == InstallResult.NeedsPermission,
+                        message = if (result == InstallResult.NeedsPermission) {
+                            "Bật cho phép cài ứng dụng từ Remote Tivi rồi bấm Tải & Cài đặt lại"
+                        } else null,
+                    )
+                }
+            } catch (e: IOException) {
+                _state.update { it.copy(downloadProgress = null, message = e.message ?: "Tải bản cập nhật thất bại") }
+            }
+        }
+    }
 
     private suspend fun execute(tv: Tv, command: Command) {
         when (command) {

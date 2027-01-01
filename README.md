@@ -9,6 +9,7 @@ App Android điều khiển tivi LG webOS qua Wi-Fi nhà, bằng nút bấm (Mat
 4. **Widget & Quick Settings**:
    - Giữ màn hình chính → **Tiện ích (Widgets)** → thêm **Remote Tivi** (có nút Nói, tăng/giảm âm lượng, tắt tivi).
    - Vuốt thanh Cài đặt nhanh (Quick Settings) → bấm sửa (biểu tượng bút) → kéo thêm nút **Nói với tivi** và **Tắt tivi**.
+5. **Tự cập nhật trong app**: app tự kiểm tra bản mới trên GitHub Releases khi mở (hoặc bấm menu **⋮ → Kiểm tra cập nhật**), tải APK và mở trình cài đặt ngay trong app.
 
 ## Tính năng & Câu lệnh giọng nói
 | Nói | Kết quả |
@@ -21,6 +22,7 @@ App Android điều khiển tivi LG webOS qua Wi-Fi nhà, bằng nút bấm (Mat
 | chuyển sang HDMI 2 | Đổi ngõ vào |
 | kênh tiếp theo, kênh trước, quay lại, trang chủ, tạm dừng, phát tiếp | Như nút remote |
 | tắt tivi, bật tivi | Nguồn |
+| chiếu màn hình, dừng chiếu màn hình | Chiếu màn hình điện thoại lên trình duyệt TV qua Wi-Fi |
 | tắt tivi sau 30 phút, một tiếng nữa tắt tivi, hủy hẹn giờ | Hẹn giờ |
 
 Ở thanh dưới cùng của màn hình remote còn có nút **Bàn phím** (gõ chữ, gửi & Enter, xóa ký tự trên TV) và nút **Tìm YouTube** (gõ từ khóa và chọn video phát thẳng trên TV).

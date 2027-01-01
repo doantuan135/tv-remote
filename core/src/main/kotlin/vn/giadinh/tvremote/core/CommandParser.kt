@@ -15,7 +15,7 @@ object CommandParser {
     private val cancelTimer = Regex("^(huy|bo|xoa)( cai)? hen( gio)?( tat)?( tivi)?$")
     private val powerOff = Regex("^tat( cai)?( tivi| may)?( phong (khach|ngu))?( luon)?$")
     private val powerOn = Regex("^(bat|mo)( cai)? tivi( len)?$")
-    private val negated = Regex("\\b(dung|khong|chua) (co )?(tat|bat|mo|tim|phat|xem|go|nhap)\\b")
+    private val negated = Regex("\\b(dung|khong|chua) (co )?(tat|bat|mo|tim|phat|xem|go|nhap|chieu|cast)\\b")
     private val volumeTopic = Regex("\\b(am luong|volume|tieng|am thanh|loa)\\b")
     private val louder = Regex("\\b(tang|to|lon|len)\\b")
     private val quieter = Regex("\\b(giam|nho|xuong|bot|be (lai|xuong|tieng))\\b")
@@ -42,6 +42,7 @@ object CommandParser {
         val t = clean(text)
         if (t.isEmpty() || negated.containsMatchIn(t)) return Command.Unknown
         return parseTimer(t)
+            ?: parseCast(t)
             ?: parseYouTubeSearch(text)
             ?: parseTypeText(text)
             ?: parseInputOrChannel(t)
@@ -50,6 +51,12 @@ object CommandParser {
             ?: parseNavigation(t)
             ?: launch.find(t)?.let { Command.Launch(it.groupValues[1]) }
             ?: Command.Unknown
+    }
+
+    private fun parseCast(t: String): Command? = when {
+        Regex("^(tat|dung|ngung|ngat|huy|bo) (chieu|cast|chia se|phan chieu) man hinh$").matches(t) -> Command.StopCast
+        Regex("^(bat |mo )?(chieu|cast|chia se|phan chieu) man hinh( len tivi)?$").matches(t) -> Command.StartCast
+        else -> null
     }
 
     /** Giu nguyen dau tieng Viet khi tim YouTube de ket qua chinh xac hon. */
@@ -108,6 +115,7 @@ object CommandParser {
     private fun clean(text: String): String {
         val marked = java.text.Normalizer.normalize(text.lowercase(), java.text.Normalizer.Form.NFC)
             .replace(Regex("(?<!\\p{L})sáu(?!\\p{L})"), SIX)
+            .replace(Regex("(?<!\\p{L})dừng(?=\\s+(?:chiếu|cast|chia sẻ|phản chiếu))"), "ngừng")
             .replace(Regex("(\\d+)[.,]5 ?(tiếng|giờ)"), "$1 $2 rưỡi")
         return normalizeVietnamese(marked)
             .replace(Regex("\\b(\\d+) ?h(?: ?(\\d+))?\\b")) { "${it.groupValues[1]} gio ${it.groupValues[2]}".trim() }

@@ -102,6 +102,15 @@ class CommandParserTest {
         "đừng gõ gì cả" to Unknown,
     )
 
+    @Test fun `screen cast voice commands`() = check(
+        "chiếu màn hình" to StartCast,
+        "cast màn hình lên tivi" to StartCast,
+        "chia sẻ màn hình" to StartCast,
+        "dừng chiếu màn hình" to StopCast,
+        "tắt cast màn hình" to StopCast,
+        "đừng chiếu màn hình" to Unknown,
+    )
+
     @Test fun `picks the best hearing but never powers off from a lower guess`() {
         val can = { q: String -> q == "youtube" }
         assertEquals(Launch("youtube"), CommandParser.parseBest(listOf("mở giu túp", "mở youtube"), can))

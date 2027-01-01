@@ -13,5 +13,7 @@ sealed interface Command {
     data class Press(val button: String) : Command
     data class SleepTimer(val minutes: Int) : Command
     data object CancelTimer : Command
+    data object StartCast : Command
+    data object StopCast : Command
     data object Unknown : Command
 }

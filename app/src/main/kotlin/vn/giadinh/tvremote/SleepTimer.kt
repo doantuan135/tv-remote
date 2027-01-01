@@ -19,6 +19,7 @@ class RemoteApp : Application() {
     val store by lazy { TvStore(this) }
     val session by lazy { TvSession(this, store) }
     val sleepTimer by lazy { SleepTimer(this, store) }
+    val updater by lazy { AppUpdater(this) }
 }
 
 /** Hen gio bang bao thuc he thong nen van chay khi app da dong va man hinh da khoa. */

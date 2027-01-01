@@ -64,7 +64,14 @@ private val FAVOURITES = listOf(
 )
 
 @Composable
-fun RemoteScreen(state: RemoteState, model: RemoteViewModel, onMic: () -> Unit) {
+fun RemoteScreen(
+    state: RemoteState,
+    castState: CastState,
+    model: RemoteViewModel,
+    onMic: () -> Unit,
+    onToggleCast: () -> Unit,
+    onReopenCast: () -> Unit,
+) {
     val snackbar = remember { SnackbarHostState() }
     var keyboardOpen by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(state.message) {
@@ -76,7 +83,7 @@ fun RemoteScreen(state: RemoteState, model: RemoteViewModel, onMic: () -> Unit) 
         model.run(command)
     }
     Scaffold(
-        topBar = { TopBar(state, model, run) },
+        topBar = { TopBar(state, castState, model, run, onToggleCast) },
         snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = { MicBar(onMic, onKeyboard = { keyboardOpen = true }, onYouTube = model::openYouTubeSheet) },
     ) { padding ->
@@ -84,7 +91,11 @@ fun RemoteScreen(state: RemoteState, model: RemoteViewModel, onMic: () -> Unit) 
             Modifier.padding(padding).verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (state.busy || state.checkingUpdate || castState is CastState.Starting) LinearProgressIndicator(Modifier.fillMaxWidth())
+            state.availableUpdate?.let { release -> UpdateBanner(release.version, model::openUpdateDialog) }
+            if (castState is CastState.Casting || castState is CastState.Starting) {
+                CastBanner(isStarting = castState is CastState.Starting, onReopen = onReopenCast, onStop = onToggleCast)
+            }
             Pad(state, run)
             NavigationKeys(state.volume?.muted == true, run)
             Shortcuts(state, run)
@@ -93,11 +104,20 @@ fun RemoteScreen(state: RemoteState, model: RemoteViewModel, onMic: () -> Unit) 
     }
     if (keyboardOpen) KeyboardSheet(onDismiss = { keyboardOpen = false }, model = model)
     if (state.youtubeSheetOpen) YouTubeSheet(state, onDismiss = model::closeYouTubeSheet, model = model)
+    if (state.updateDialogOpen && state.availableUpdate != null) {
+        UpdateDialog(state.currentVersion, state.availableUpdate, state.downloadProgress, model::installUpdate, model::dismissUpdateDialog)
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun TopBar(state: RemoteState, model: RemoteViewModel, run: (Command) -> Unit) = TopAppBar(
+private fun TopBar(
+    state: RemoteState,
+    castState: CastState,
+    model: RemoteViewModel,
+    run: (Command) -> Unit,
+    onToggleCast: () -> Unit,
+) = TopAppBar(
     title = {
         Column {
             Text("Tivi nhà")
@@ -111,10 +131,68 @@ private fun TopBar(state: RemoteState, model: RemoteViewModel, run: (Command) ->
     },
     actions = {
         if (state.link == Link.Offline) TextButton(model::refresh) { Text("Thử lại") }
+        CastKey(castState is CastState.Casting || castState is CastState.Starting, onToggleCast)
+        Spacer(Modifier.width(6.dp))
         PowerKey(state, run)
-        ForgetMenu(model::forgetTv)
+        MoreMenu(state.currentVersion, { model.checkForUpdate(manual = true) }, model::forgetTv)
     },
 )
+
+@Composable
+private fun CastKey(isCasting: Boolean, onToggle: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val btnColors = if (isCasting) {
+        IconButtonDefaults.filledIconButtonColors(colors.primaryContainer, colors.onPrimaryContainer)
+    } else {
+        IconButtonDefaults.filledTonalIconButtonColors()
+    }
+    FilledIconButton(onClick = onToggle, modifier = Modifier.size(48.dp), colors = btnColors) {
+        Icon(painterResource(R.drawable.ic_cast), if (isCasting) "Dừng chiếu màn hình" else "Chiếu màn hình lên tivi")
+    }
+}
+
+@Composable
+private fun CastBanner(isStarting: Boolean, onReopen: () -> Unit, onStop: () -> Unit) = Card(
+    Modifier.fillMaxWidth(),
+    MaterialTheme.shapes.extraLarge,
+    CardDefaults.cardColors(MaterialTheme.colorScheme.tertiaryContainer),
+) {
+    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            if (isStarting) "Đang bắt đầu chiếu màn hình…" else "Đang chiếu màn hình lên tivi",
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onTertiaryContainer,
+        )
+        Text(
+            "Chiếu hình trực tiếp qua trình duyệt TV (không kèm âm thanh).",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onTertiaryContainer,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (!isStarting) FilledTonalButton(onReopen) { Text("Mở lại trên TV") }
+            Button(onStop) { Text("Dừng chiếu") }
+        }
+    }
+}
+
+@Composable
+private fun UpdateBanner(version: String, onOpen: () -> Unit) = Card(
+    Modifier.fillMaxWidth(),
+    MaterialTheme.shapes.extraLarge,
+    CardDefaults.cardColors(MaterialTheme.colorScheme.primaryContainer),
+) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text("Có bản cập nhật mới v$version", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
+            Text("Chạm để tải và cài đặt ngay", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
+        }
+        Button(onOpen) { Text("Cập nhật") }
+    }
+}
 
 @Composable
 private fun PowerKey(state: RemoteState, run: (Command) -> Unit) {
@@ -130,12 +208,13 @@ private fun PowerKey(state: RemoteState, run: (Command) -> Unit) {
 }
 
 @Composable
-private fun ForgetMenu(onForget: () -> Unit) {
+private fun MoreMenu(currentVersion: String, onCheckUpdate: () -> Unit, onForget: () -> Unit) {
     var isOpen by remember { mutableStateOf(false) }
     var isAsking by rememberSaveable { mutableStateOf(false) }
     Box {
         IconButton({ isOpen = true }) { Icon(painterResource(R.drawable.ic_more), "Tùy chọn khác") }
         DropdownMenu(isOpen, { isOpen = false }) {
+            DropdownMenuItem({ Text("Kiểm tra cập nhật (v$currentVersion)") }, { isOpen = false; onCheckUpdate() })
             DropdownMenuItem({ Text("Ghép lại với tivi khác") }, { isOpen = false; isAsking = true })
         }
     }

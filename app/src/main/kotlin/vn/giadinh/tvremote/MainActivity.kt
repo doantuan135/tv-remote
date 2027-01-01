@@ -1,7 +1,9 @@
 package vn.giadinh.tvremote
 
+import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.media.projection.MediaProjectionManager
 import android.os.Bundle
 import android.speech.RecognizerIntent
 import androidx.activity.ComponentActivity
@@ -9,6 +11,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
@@ -19,14 +22,58 @@ class MainActivity : ComponentActivity() {
         result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.let(model::onSpeech)
     }
 
+    private val castRequest = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val data = result.data
+        if (result.resultCode == Activity.RESULT_OK && data != null) {
+            ScreenCastService.start(this, result.resultCode, data)
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
             val state by model.state.collectAsStateWithLifecycle()
-            RemoteTheme { if (state.paired) RemoteScreen(state, model, ::listen) else PairScreen(state, model) }
+            val castState by ScreenCastService.state.collectAsStateWithLifecycle()
+            LaunchedEffect(state.pendingCastAction) {
+                when (state.pendingCastAction) {
+                    CastAction.Start -> { model.consumeCastAction(); startCast() }
+                    CastAction.Stop -> { model.consumeCastAction(); ScreenCastService.stop(this@MainActivity) }
+                    null -> Unit
+                }
+            }
+            LaunchedEffect(castState) {
+                val err = castState as? CastState.Error ?: return@LaunchedEffect
+                model.say(err.message)
+                ScreenCastService.clearError()
+            }
+            RemoteTheme {
+                if (state.paired) {
+                    RemoteScreen(
+                        state = state,
+                        castState = castState,
+                        model = model,
+                        onMic = ::listen,
+                        onToggleCast = {
+                            if (castState is CastState.Casting || castState is CastState.Starting) {
+                                ScreenCastService.stop(this)
+                            } else {
+                                startCast()
+                            }
+                        },
+                        onReopenCast = { ScreenCastService.reopenOnTv(this) },
+                    )
+                } else {
+                    PairScreen(state, model)
+                }
+            }
         }
         handleVoiceIntent(intent)
+    }
+
+    private fun startCast() {
+        val manager = getSystemService(MediaProjectionManager::class.java)
+        castRequest.launch(manager.createScreenCaptureIntent())
     }
 
     override fun onNewIntent(intent: Intent) {

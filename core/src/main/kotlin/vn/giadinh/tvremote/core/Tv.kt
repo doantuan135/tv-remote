@@ -32,6 +32,12 @@ class Tv(private val connection: TvConnection) {
 
     suspend fun launch(appId: String) { connection.request("system.launcher/launch", buildJsonObject { put("id", appId) }) }
 
+    /** Mo mot trang web tren trinh duyet cua tivi LG. */
+    suspend fun openUrl(url: String) {
+        require(url.startsWith("http://") || url.startsWith("https://")) { "Địa chỉ web không hợp lệ" }
+        connection.request("system.launcher/open", buildJsonObject { put("target", url) })
+    }
+
     /** Mo thang mot video tren app YouTube cua tivi bang contentId 11 ky tu. */
     suspend fun launchYouTubeVideo(videoId: String) {
         require(YOUTUBE_ID.matches(videoId)) { "Mã video YouTube không hợp lệ" }
