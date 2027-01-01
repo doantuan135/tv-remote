@@ -1,0 +1,6 @@
+<resources>
+    <string name="app_name">Remote Tivi</string>
+    <string name="widget_description">Nói với tivi, chỉnh âm lượng và tắt tivi nhanh ngay từ màn hình chính</string>
+    <string name="tile_voice">Nói với tivi</string>
+    <string name="tile_power_off">Tắt tivi</string>
+</resources>

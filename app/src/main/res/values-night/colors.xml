@@ -1,0 +1,9 @@
+<resources>
+    <color name="widget_bg">#1C1B1F</color>
+    <color name="widget_mic_bg">#A8C7FA</color>
+    <color name="widget_mic_fg">#062E6F</color>
+    <color name="widget_btn_bg">#2E3136</color>
+    <color name="widget_btn_fg">#E6E1E5</color>
+    <color name="widget_power_bg">#93000A</color>
+    <color name="widget_power_fg">#FFDAD6</color>
+</resources>
