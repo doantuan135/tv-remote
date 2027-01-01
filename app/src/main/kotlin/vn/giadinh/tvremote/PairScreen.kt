@@ -13,6 +13,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -30,27 +33,73 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 
 @Composable
-fun PairScreen(state: RemoteState, model: RemoteViewModel) = Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
-    var manual by rememberSaveable { mutableStateOf("") }
-    Column(
-        Modifier.safeDrawingPadding().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 40.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Text("Ghép đôi\nvới tivi", style = MaterialTheme.typography.displaySmall)
-        Text("Bật tivi LG, để điện thoại cùng Wi-Fi. Chỉ cần làm một lần.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Spacer(Modifier.height(12.dp))
-        Button(model::findTv, Modifier.fillMaxWidth().heightIn(min = 56.dp), enabled = !state.busy) { Text("Tìm tivi") }
-        if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-        state.message?.let { Text(it, style = MaterialTheme.typography.titleMedium) }
-        state.foundHosts.forEach { host ->
-            FilledTonalButton({ model.pair(host) }, Modifier.fillMaxWidth().heightIn(min = 56.dp), enabled = !state.busy) { Text("Ghép với tivi $host") }
+fun PairScreen(state: RemoteState, model: RemoteViewModel) {
+    val colors = MaterialTheme.colorScheme
+    Surface(Modifier.fillMaxSize(), color = colors.surface, contentColor = colors.onSurface) {
+        var manual by rememberSaveable { mutableStateOf("") }
+        Column(
+            Modifier.safeDrawingPadding().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            PaletteChips(selected = state.palette, onSelect = model::selectPalette)
+            Text("Ghép đôi\nvới tivi", style = MaterialTheme.typography.displaySmall, color = colors.onSurface)
+            Text("Bật tivi LG, để điện thoại cùng Wi-Fi. Chỉ cần làm một lần.", color = colors.onSurfaceVariant)
+            Card(
+                Modifier.fillMaxWidth(),
+                shape = M3Shapes.Card,
+                elevation = CardDefaults.cardElevation(0.dp),
+                colors = CardDefaults.cardColors(containerColor = colors.surfaceContainer, contentColor = colors.onSurface),
+            ) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Button(
+                        onClick = model::findTv,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+                        enabled = !state.busy,
+                        shape = M3Shapes.PrimaryButton,
+                        elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp, 0.dp, 0.dp),
+                        colors = ButtonDefaults.buttonColors(colors.primary, colors.onPrimary),
+                    ) { Text("Tìm tivi") }
+                    if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                    state.message?.let { Text(it, style = MaterialTheme.typography.titleMedium, color = colors.onSurface) }
+                    state.foundHosts.forEach { host ->
+                        FilledTonalButton(
+                            onClick = { model.pair(host) },
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                            enabled = !state.busy,
+                            shape = M3Shapes.PrimaryButton,
+                            elevation = ButtonDefaults.filledTonalButtonElevation(0.dp, 0.dp, 0.dp, 0.dp, 0.dp),
+                            colors = ButtonDefaults.filledTonalButtonColors(colors.primaryContainer, colors.onPrimaryContainer),
+                        ) { Text("Ghép với tivi $host") }
+                    }
+                }
+            }
+            Card(
+                Modifier.fillMaxWidth(),
+                shape = M3Shapes.Card,
+                elevation = CardDefaults.cardElevation(0.dp),
+                colors = CardDefaults.cardColors(containerColor = colors.surfaceContainer, contentColor = colors.onSurface),
+            ) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        "Không tìm thấy? Nhập địa chỉ IP xem trong Cài đặt mạng của tivi.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.onSurfaceVariant,
+                    )
+                    OutlinedTextField(
+                        manual, { manual = it }, Modifier.fillMaxWidth(),
+                        label = { Text("Địa chỉ IP") }, singleLine = true,
+                        shape = M3Shapes.Fab,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    )
+                    OutlinedButton(
+                        onClick = { model.pair(manual) },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                        enabled = !state.busy && manual.isNotBlank(),
+                        shape = M3Shapes.PrimaryButton,
+                    ) { Text("Ghép theo IP") }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
         }
-        Spacer(Modifier.height(24.dp))
-        Text("Không tìm thấy? Nhập địa chỉ IP xem trong Cài đặt mạng của tivi.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-        OutlinedTextField(
-            manual, { manual = it }, Modifier.fillMaxWidth(), label = { Text("Địa chỉ IP") }, singleLine = true,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-        )
-        OutlinedButton({ model.pair(manual) }, Modifier.fillMaxWidth().heightIn(min = 48.dp), enabled = !state.busy && manual.isNotBlank()) { Text("Ghép theo IP") }
     }
 }

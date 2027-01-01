@@ -47,7 +47,7 @@ class MainActivity : ComponentActivity() {
                 model.say(err.message)
                 ScreenCastService.clearError()
             }
-            RemoteTheme {
+            RemoteTheme(palette = state.palette) {
                 if (state.paired) {
                     RemoteScreen(
                         state = state,

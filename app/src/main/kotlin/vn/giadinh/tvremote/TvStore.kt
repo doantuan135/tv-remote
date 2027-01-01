@@ -33,4 +33,9 @@ class TvStore(context: Context) {
     var sleepError: String?
         get() = prefs.getString("sleepError", null)
         set(value) = prefs.edit { putString("sleepError", value) }
+
+    /** Bo mau Seed Color (Tim / Xanh la / Xanh duong). */
+    var palette: SeedPalette
+        get() = SeedPalette.fromId(prefs.getString("palette", null))
+        set(value) = prefs.edit { putString("palette", value.id) }
 }

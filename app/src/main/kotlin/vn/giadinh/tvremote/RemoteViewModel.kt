@@ -45,6 +45,7 @@ data class RemoteState(
     val checkingUpdate: Boolean = false,
     val downloadProgress: Float? = null,
     val pendingCastAction: CastAction? = null,
+    val palette: SeedPalette = SeedPalette.Purple,
 )
 
 class RemoteViewModel(application: Application) : AndroidViewModel(application) {
@@ -54,6 +55,7 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
             paired = app.store.saved != null,
             sleepAt = app.store.sleepAt,
             currentVersion = app.updater.currentVersion,
+            palette = app.store.palette,
         ),
     )
     val state = _state.asStateFlow()
@@ -116,8 +118,18 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
         cancelTimer()
         viewModelScope.launch {
             app.session.forget()
-            _state.value = RemoteState(paired = false, currentVersion = app.updater.currentVersion, availableUpdate = _state.value.availableUpdate)
+            _state.value = RemoteState(
+                paired = false,
+                currentVersion = app.updater.currentVersion,
+                availableUpdate = _state.value.availableUpdate,
+                palette = app.store.palette,
+            )
         }
+    }
+
+    fun selectPalette(palette: SeedPalette) {
+        app.store.palette = palette
+        _state.update { it.copy(palette = palette) }
     }
 
     fun onSpeech(candidates: List<String>) {
